@@ -1018,11 +1018,9 @@ function attachCamera() {
   bar.querySelector('[data-cancel]').onclick = e => { e.stopPropagation(); stopCamera(); };
   bar.querySelector('[data-shot]').onclick = e => {
     e.stopPropagation(); if (!cam) return;
-    const w = video.videoWidth || 756, h = video.videoHeight || 1056, aspect = (card.clientWidth || 63) / (card.clientHeight || 88);
-    let sw = w, sh = h, sx = 0, sy = 0;
-    if (w / h > aspect) { sw = h * aspect; sx = (w - sw) / 2; } else { sh = w / aspect; sy = (h - sh) / 2; }
-    const cv = document.createElement('canvas'); cv.width = 756; cv.height = 1056;
-    cv.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    const w = video.videoWidth || 756, h = video.videoHeight || 1056;   // keep the whole frame: no cropping, so it can be re-framed later with the sliders
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    cv.getContext('2d').drawImage(video, 0, 0, w, h);
     imgs.set(sid, { src: cv.toDataURL('image/jpeg', 0.92), t: { o: 100, x: 0, y: 0, z: 100 } });
     saveImgFor(sid); stopCamera(); render();
   };
