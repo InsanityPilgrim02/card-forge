@@ -1,39 +1,7 @@
-// Card Forge service worker.
-// Serves the app from its offline copy and NEVER looks for updates by itself: the page's Settings > "Look for updates"
-// button downloads a newer copy into this cache when the user asks. Requests the page marks as no-store go straight to the network.
-// Keep this file unchanged between releases (browsers re-check it on their own, and unchanged bytes mean nothing happens).
-const CACHE = 'card-forge-app';   // must match APP_CACHE in index.html
-const INDEX = new URL('index.html', self.registration.scope).href;
-const PRECACHE = [INDEX, new URL('manifest.webmanifest', self.registration.scope).href, new URL('apple-touch-icon.png', self.registration.scope).href];
-
-// a redirected response can't be served to a page navigation, so store a clean copy instead
-const clean = async res => res.redirected ? new Response(await res.blob(), { status: 200, headers: res.headers }) : res;
-
-self.addEventListener('install', e => {
-  self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(PRECACHE.map(u =>
-    fetch(u).then(clean).then(r => r.ok && c.put(u, r)).catch(() => {})))));
-});
-
-self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);   // caches left by earlier workers
-  await self.clients.claim();
-})()));
-
-self.addEventListener('fetch', e => {
-  const req = e.request, url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return;       // list data from Army Forge etc. always uses the network
-  if (req.cache === 'no-store' || req.cache === 'reload') return;                // update checks bypass the offline copy
-  e.respondWith((async () => {
-    const cache = await caches.open(CACHE), nav = req.mode === 'navigate', key = nav ? INDEX : req;
-    const hit = await cache.match(key);
-    if (hit) return hit;                                                          // offline copy first, always
-    try {
-      const res = await fetch(req);
-      if (res.ok) cache.put(key, (await clean(res.clone())));
-      return res;
-    } catch (err) {
-      return (nav && await cache.match(INDEX)) || Response.error();
-    }
-  })());
-});
+const C='warfleets-app',A=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','maskable-512.png'];
+/* install: only fetch files that are not cached yet. Updating an installed copy is done by the "Look for updates" button, never automatically. */
+self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>Promise.all(A.map(u=>c.match(u).then(h=>h||fetch(u,{cache:'reload'}).then(r=>r.ok?c.put(u,r):0)).catch(()=>0)))).then(()=>self.skipWaiting()))});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
+/* fetch: cache first (the installed copy), network only for files that are not cached */
+self.addEventListener('fetch',e=>{const q=e.request,u=new URL(q.url);if(q.method!=='GET'||u.origin!==location.origin||u.searchParams.has('cf'))return;
+ e.respondWith(caches.match(q,{ignoreSearch:true}).then(r=>r||fetch(q).then(n=>{if(n.ok){const cp=n.clone();caches.open(C).then(c=>c.put(q,cp))}return n}).catch(()=>caches.match('index.html'))))});
