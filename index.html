@@ -6,7 +6,7 @@
 <title>Card Forge · OPR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#14161a">
-<meta name="cf-build" content="2026-11-29.6">   <!-- bump on every release: the update check compares this against the server copy -->
+<meta name="cf-build" content="2026-11-29.7">   <!-- bump on every release: the update check compares this against the server copy -->
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1030,13 +1030,24 @@ function attachCamera() {
     innerHTML: '<button type="button" data-shot>Capture</button><button type="button" class="danger" data-cancel>Cancel</button>' });
   body.insertBefore(video, body.firstChild); body.appendChild(bar); card.classList.add('cam-on'); video.play().catch(() => {});
   bar.querySelector('[data-cancel]').onclick = e => { e.stopPropagation(); stopCamera(); };
-  bar.querySelector('[data-shot]').onclick = e => {
-    e.stopPropagation(); if (!cam) return;
-    const vw = video.videoWidth || 756, vh = video.videoHeight || 1056;   // keep the whole frame: no cropping, so it can be re-framed later with the sliders
-    const k = Math.min(1, 2048 / Math.max(vw, vh)), w = Math.round(vw * k), h = Math.round(vh * k);   // full camera resolution, capped at 2048px on the long side to keep storage reasonable
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-    cv.getContext('2d').drawImage(video, 0, 0, w, h);
-    imgs.set(sid, { src: cv.toDataURL('image/jpeg', 0.92), t: { o: 100, x: 0, y: 0, z: 100 } });
+  let shooting = false;
+  bar.querySelector('[data-shot]').onclick = async e => {
+    e.stopPropagation(); if (!cam || shooting) return; shooting = true;
+    const capJpeg = (el, w, h) => {   // whole frame, no cropping; capped at 2048px on the long side to keep storage reasonable
+      const k = Math.min(1, 2048 / Math.max(w, h)), cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+      cv.getContext('2d').drawImage(el, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', 0.92);
+    };
+    let src = null;
+    try {   // a true full-resolution still where the browser supports it (Chrome, Brave, Edge); the live preview itself stays on the camera's normal stream
+      const track = cam.stream.getVideoTracks()[0];
+      if (window.ImageCapture && track) {
+        const bmp = await createImageBitmap(await new ImageCapture(track).takePhoto(), { imageOrientation: 'from-image' });
+        src = capJpeg(bmp, bmp.width, bmp.height); bmp.close?.();
+      }
+    } catch (err) { src = null; }
+    if (!cam) return;   // cancelled while the photo was being taken
+    if (!src) src = capJpeg(video, video.videoWidth || 756, video.videoHeight || 1056);   // otherwise use the current preview frame
+    imgs.set(sid, { src, t: { o: 100, x: 0, y: 0, z: 100 } });
     saveImgFor(sid); stopCamera(); render();
   };
 }
@@ -1045,7 +1056,7 @@ async function openCamera(card) {
   const sid = card.dataset.sid; if (!sid) return;
   if (cam && cam.sid === sid) return attachCamera();
   stopCamera();
-  try { cam = { stream: await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 4096 } }, audio: false }), sid }; }
+  try { cam = { stream: await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }), sid }; }
   catch (_) { return status('Camera permission denied or unavailable.', 'err'); }
   attachCamera();
 }
