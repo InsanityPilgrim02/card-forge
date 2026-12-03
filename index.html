@@ -6,7 +6,7 @@
 <title>Card Forge · OPR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#14161a">
-<meta name="cf-build" content="2026-11-29.7">   <!-- bump on every release: the update check compares this against the server copy -->
+<meta name="cf-build" content="2026-11-29.9">   <!-- bump on every release: the update check compares this against the server copy -->
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -42,13 +42,13 @@ header input[type=text]{flex:1;min-width:240px;padding:8px 10px;border:1px solid
 .ucopies{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%;margin:2px 0 4px;padding:4px}
 .ucopies button{padding:6px 12px;font-size:13px;background:var(--panel);color:#fff;border:1px solid var(--line)}
 .ucopies button.on{box-shadow:0 0 0 2px var(--amber);background:#333;border-color:var(--amber)}
-.camfeed{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;background:#000;pointer-events:none}
-.cambar{position:absolute;left:0;right:0;bottom:0;z-index:6;display:flex;gap:6px;justify-content:center;padding:8px;background:linear-gradient(transparent,rgba(0,0,0,.75))}
-.cambar button{padding:8px 14px;font-size:12px}
-.cambar .danger{background:#d9453f;color:#fff}
-.card.cam-on .tool,.card.cam-on .imgmenu{display:none!important}
-.card.cam-on .art{opacity:0}
-.card.cam-on .ov{z-index:2}
+.camwrap{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.75);padding:16px}
+.cambox{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;width:min(96vw,960px);display:flex;flex-direction:column;gap:10px}
+.cambox video{width:100%;max-height:70vh;background:#000;border-radius:4px}
+.camctl{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap}
+.camctl select{max-width:60%;padding:8px}
+.camctl .danger{background:#d9453f;color:#fff}
+.camnote{font-size:12px;color:#aaa;text-align:center;min-height:1em}
 button{border:0;border-radius:4px;padding:8px 14px;font-weight:700;cursor:pointer;background:var(--amber);color:#111;touch-action:manipulation}
 button:disabled{opacity:.4;cursor:default}
 .wrap{max-width:1200px;margin:0 auto;padding:12px 16px}
@@ -317,7 +317,7 @@ body.bordered .card::after{content:"";position:absolute;inset:0;border:var(--bw)
           <li><b>Move an image:</b> once a card has an image, on a touch screen press and hold the picture for a moment (the card gets a green outline), then drag to reposition it; with a mouse just click and drag. The Horiz / Vert sliders follow. Taps on text and buttons still work as normal, and swiping scrolls the page.</li>
           <li><b>Reorder:</b> drag the grip bar above a card to move it. The order is saved with the list and is used by Play, print and export.</li>
           <li><b>Play qty:</b> under a card, sets how many copies of that unit appear in Play mode and in print (up to 20).</li>
-          <li><b>Images:</b> hover a card and press <b>Image</b> to pick from your library or use the camera (Capture or Cancel on the live preview). Sliders under the card set opacity, position and zoom. <b>Remove saved image</b> clears it.</li>
+          <li><b>Images:</b> hover a card and press <b>Image</b> to pick from your library or take a photo (a phone opens its own camera app; a computer opens a webcam window with a Capture button). Sliders under the card set opacity, position and zoom. <b>Remove saved image</b> clears it.</li>
           <li><b>Saved images:</b> images are saved per exact unit (name, stats and loadout), so two units with the same name keep their own pictures. A unit with no image of its own picks up the first image saved for that name.</li>
         </ul>
 
@@ -1006,59 +1006,57 @@ function render() {
   $('grid').innerHTML = html + r.html + ($('cardBacks').checked ? `<div class="shell gbshell">${gbackHtml()}${ctlHtml(GB, false)}</div>` : '');
   $('export').disabled = $('playBtn').disabled = !(printed + r.n);
   $('info').textContent = [unique && `${unique} ${isFTL() ? 'ship' : 'unit'} cards`, printed > unique && `${printed} printed`, r.n && `${r.n} reference cards`, army && `${SYS_NAME[sysId()]} rules`].filter(Boolean).join(' · ');
-  attachCamera();
 }
 
-// ---------- camera (stays live on a card until Capture / Cancel / Play) ----------
+// ---------- status line ----------
 const status = (m, k) => { $('status').textContent = m || ''; $('status').className = k || ''; };
-let cam = null;   // { stream, sid }
-function stopCamera() {
-  if (!cam) return;
-  try { cam.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
-  document.querySelectorAll('.camfeed,.cambar').forEach(e => e.remove());
-  document.querySelectorAll('.card.cam-on').forEach(c => c.classList.remove('cam-on'));
-  cam = null;
+
+// ---------- camera button ----------
+// Phones / tablets open their own camera app (hidden capture input). Computers get a small webcam window.
+const isMobileDevice = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);   // last test = iPadOS
+function setCardImage(sid, src) {
+  const u = unitBySid(sid), key = u ? sidOf(u) : sid;
+  imgs.set(key, { src, t: { o: 100, x: 0, y: 0, z: 100 } }); saveImgFor(sid); render();
 }
-function attachCamera() {
-  if (!cam) return;
-  const sid = cam.sid, card = document.querySelector(`.card[data-sid="${CSS.escape(sid)}"]`); if (!card) return;   // card off screen: keep stream
-  const body = card.querySelector('.body') || card;
-  card.querySelectorAll('.camfeed,.cambar').forEach(e => e.remove());
-  const video = Object.assign(document.createElement('video'), { className: 'camfeed', muted: true, autoplay: true, srcObject: cam.stream });
-  video.setAttribute('playsinline', '');
-  const bar = Object.assign(document.createElement('div'), { className: 'cambar',
-    innerHTML: '<button type="button" data-shot>Capture</button><button type="button" class="danger" data-cancel>Cancel</button>' });
-  body.insertBefore(video, body.firstChild); body.appendChild(bar); card.classList.add('cam-on'); video.play().catch(() => {});
-  bar.querySelector('[data-cancel]').onclick = e => { e.stopPropagation(); stopCamera(); };
-  let shooting = false;
-  bar.querySelector('[data-shot]').onclick = async e => {
-    e.stopPropagation(); if (!cam || shooting) return; shooting = true;
-    const capJpeg = (el, w, h) => {   // whole frame, no cropping; capped at 2048px on the long side to keep storage reasonable
-      const k = Math.min(1, 2048 / Math.max(w, h)), cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
-      cv.getContext('2d').drawImage(el, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', 0.92);
-    };
-    let src = null;
-    try {   // a true full-resolution still where the browser supports it (Chrome, Brave, Edge); the live preview itself stays on the camera's normal stream
-      const track = cam.stream.getVideoTracks()[0];
-      if (window.ImageCapture && track) {
-        const bmp = await createImageBitmap(await new ImageCapture(track).takePhoto(), { imageOrientation: 'from-image' });
-        src = capJpeg(bmp, bmp.width, bmp.height); bmp.close?.();
-      }
-    } catch (err) { src = null; }
-    if (!cam) return;   // cancelled while the photo was being taken
-    if (!src) src = capJpeg(video, video.videoWidth || 756, video.videoHeight || 1056);   // otherwise use the current preview frame
-    imgs.set(sid, { src, t: { o: 100, x: 0, y: 0, z: 100 } });
-    saveImgFor(sid); stopCamera(); render();
-  };
-}
-async function openCamera(card) {
+async function openWebcam(sid) {
   if (!navigator.mediaDevices?.getUserMedia) return status('Camera not available in this browser.', 'err');
-  const sid = card.dataset.sid; if (!sid) return;
-  if (cam && cam.sid === sid) return attachCamera();
-  stopCamera();
-  try { cam = { stream: await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }), sid }; }
-  catch (_) { return status('Camera permission denied or unavailable.', 'err'); }
-  attachCamera();
+  document.querySelector('.camwrap')?.remove();
+  const wrap = document.createElement('div'); wrap.className = 'camwrap';
+  wrap.innerHTML = '<div class="cambox"><video autoplay muted playsinline></video><div class="camctl"><select hidden></select><button type="button" data-shot>Capture</button><button type="button" class="danger" data-cancel>Cancel</button></div><div class="camnote">Starting camera…</div></div>';
+  document.body.appendChild(wrap);
+  const video = wrap.querySelector('video'), sel = wrap.querySelector('select'), note = wrap.querySelector('.camnote');
+  let stream = null;
+  const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  const close = () => { stop(); wrap.remove(); document.removeEventListener('keydown', onKey); };
+  document.addEventListener('keydown', onKey);
+  video.onloadedmetadata = () => { note.textContent = `${video.videoWidth} × ${video.videoHeight}`; };
+  const start = async deviceId => {
+    stop();
+    const dev = deviceId ? { deviceId: { exact: deviceId } } : {};
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { ...dev, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false }); }   // ask for the camera's best resolution
+    catch (_) {
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? dev : true, audio: false }); }   // plain request if that fails
+      catch (__) { note.textContent = 'Camera permission denied or no camera found.'; return; }
+    }
+    if (!wrap.isConnected) return stop();   // closed while waiting for permission
+    video.srcObject = stream; video.play().catch(() => {});
+    try {   // several cameras: let the person choose (labels are only available after permission)
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+      if (cams.length > 1 && !sel.options.length) { cams.forEach((d, i) => sel.add(new Option(d.label || 'Camera ' + (i + 1), d.deviceId))); sel.hidden = false; }
+      const cur = stream?.getVideoTracks()[0]?.getSettings().deviceId; if (cur) sel.value = cur;
+    } catch (_) {}
+  };
+  sel.onchange = () => start(sel.value);
+  wrap.querySelector('[data-cancel]').onclick = close;
+  wrap.onclick = e => { if (e.target === wrap) close(); };
+  wrap.querySelector('[data-shot]').onclick = () => {
+    if (!video.videoWidth) return;
+    const cv = document.createElement('canvas'); cv.width = video.videoWidth; cv.height = video.videoHeight;   // the whole frame at full camera resolution, no cropping
+    cv.getContext('2d').drawImage(video, 0, 0);
+    const src = cv.toDataURL('image/jpeg', 0.92); close(); setCardImage(sid, src);
+  };
+  start();
 }
 
 // ---------- grid events ----------
@@ -1077,7 +1075,11 @@ $('grid').addEventListener('click', e => {
     return;
   }
   if (t.matches('button[data-gal]')) { t.closest('.body, .card')?.querySelector('input[data-file][data-gal]')?.click(); t.closest('.imgmenu').hidden = true; return; }
-  if (t.matches('button[data-cam]')) { t.closest('.imgmenu').hidden = true; const card = t.closest('.card'); if (card) openCamera(card); return; }
+  if (t.matches('button[data-cam]')) {
+    t.closest('.imgmenu').hidden = true;
+    if (isMobileDevice()) { t.closest('.body, .card')?.querySelector('input[data-file][data-cam]')?.click(); return; }   // phone / tablet: its own camera app; the photo comes back through the normal image import
+    const csid = (t.closest('[data-sid]') || t.closest('.shell')?.querySelector('[data-sid]'))?.dataset.sid; if (csid) openWebcam(csid); return;   // computer: webcam window
+  }
   const sid = (t.closest('[data-sid]') || t.closest('.shell')?.querySelector('[data-sid]'))?.dataset.sid, aid = t.closest('[data-aid]')?.dataset.aid;
   const rename = (map, orig, label) => {
     const k = aid + '::' + orig, v = ask(label + ' (this faction only; values in brackets stay fixed):', map.get(k) || orig);
@@ -1128,7 +1130,7 @@ function startImgDrag(d) {
 $('grid').addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   const body = e.target.closest('.card .body'); if (!body || e.target.closest(NO_DRAG)) return;
-  const card = body.closest('.card'); if (card.classList.contains('cam-on')) return;
+  const card = body.closest('.card');
   const sid = card.dataset.sid, u = unitBySid(sid), im = imgs.get(u ? sidOf(u) : sid); if (!im) return;
   const r = body.getBoundingClientRect(), touch = e.pointerType !== 'mouse';
   clearTimeout(imgDrag?.timer);
@@ -1311,7 +1313,7 @@ $('settings').addEventListener('click', e => { if (e.target === $('settings')) c
 document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; $('xpick').hidden = true; $('expMenu').hidden = true; if (!$('settings').hidden) closeSettings(); });
 $('wipe').onclick = async () => {
   if (!confirm('Delete ALL Card Forge data on this device?\n\nThis removes saved lists, play state, images and pasted rules text, and cannot be undone.')) return;
-  clearTimeout(_saveT); clearTimeout(timer); stopCamera(); army = null; listId = null;
+  clearTimeout(_saveT); clearTimeout(timer); army = null; listId = null;
   await idb.wipe(); location.replace(location.pathname);
 };
 
@@ -1333,7 +1335,6 @@ function buildLookup() {
   return m;
 }
 function openPlay() {
-  stopCamera();
   play.list = [...document.querySelectorAll('#grid .shell .card:not(.back):not(.gback)')].flatMap(c => {
     const ref = c.classList.contains('ref'), q = ref ? 1 : Math.max(1, Number(c.dataset.qty) || 1);   // Play qty: each copy is its own tracked card
     const caster = !ref && [...c.querySelectorAll('.chip')].some(ch => ruleBase(ch.dataset.rule || ch.textContent).toLowerCase() === 'caster');
