@@ -6,7 +6,7 @@
 <title>Card Forge · OPR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#14161a">
-<meta name="cf-build" content="2026-11-29.5">   <!-- bump on every release: the update check compares this against the server copy -->
+<meta name="cf-build" content="2026-11-29.6">   <!-- bump on every release: the update check compares this against the server copy -->
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -81,7 +81,8 @@ textarea{width:100%;min-height:80px;margin-top:6px;padding:8px;background:var(--
 .namebox{display:flex;justify-content:space-between;align-items:center;gap:1.5mm;background:var(--cNameBg);border:.25mm solid var(--cNameBd);border-radius:3mm;padding:.9mm 2.2mm;font-weight:700;font-size:var(--fsName);color:var(--cNameFg);line-height:1.2}
 .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .body{position:relative;flex:1;min-height:0;overflow:hidden}
-.art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:var(--o,1);transform:translate(var(--x,0%),var(--y,0%)) scale(var(--z,1))}
+.art{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:var(--o,1);transform:translate(var(--x,0%),var(--y,0%)) scale(calc(var(--z,1) * var(--c,1)))}   /* --c = extra scale that makes the picture fill the card at Zoom 100, without cropping the picture itself */
+img.art:not([data-f]){visibility:hidden}   /* shown as soon as --c has been worked out */
 .body:has(img.art){cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}   /* image cards: hold, then drag the picture (touch); click-drag (mouse) */
 .card.imgdrag,.card.imgdrag *{cursor:grabbing!important}
 .card.imgdrag{outline:.7mm solid #2e9e5b;outline-offset:-.7mm}
@@ -443,7 +444,7 @@ const FTLKIND = new Set(['core','faction','heroes','titles','systems']);
 const ALLREFS = [...REFS, ...FFREFS, ...FTLREFS];   // everything that is saved, imported and exported
 const FFKIND = new Set(['core','faction','spells','move']);   // reference kinds that exist once per game system
 const SINGLE = new Set(['core', 'move', 'skills', 'traits', 'injuries', 'talents']);   // one list each; faction/spells split into factions on blank lines
-const TR = [['o','Opacity',0,100],['x','Horiz',-50,50],['y','Vert',-50,50],['z','Zoom',50,250]];
+const TR = [['o','Opacity',0,100],['x','Horiz',-50,50],['y','Vert',-50,50],['z','Zoom',25,250]];
 
 let army = null, listId = null;
 const bookNames = new Map();                          // armyId -> inferred faction name
@@ -711,6 +712,15 @@ const nameOf = u => names.get(sidOf(u)) || u.customName || u.name || u.genericNa
 const tProps = t => ({ '--o': t.o / 100, '--x': t.x + '%', '--y': t.y + '%', '--z': t.z / 100 });
 const tVars = t => t ? Object.entries(tProps(t)).map(([k, v]) => `${k}:${v}`).join(';') : '';
 const artHtml = im => im ? `<img class="art" src="${im.src}" alt="" draggable="false">` : '<div class="art"></div>';
+// The whole picture is always kept. At Zoom 100 it fills the card (like "cover"), and zooming out shows the rest of it.
+const CARD_AR = 63 / 88;
+function fitArt(img) {
+  const w = img.naturalWidth, h = img.naturalHeight; if (!w || !h) return;
+  const p = img.parentElement, ar = p && p.clientWidth && p.clientHeight ? p.clientWidth / p.clientHeight : CARD_AR, ia = w / h;
+  img.style.setProperty('--c', Math.max(ia / ar, ar / ia).toFixed(4)); img.dataset.f = '1';
+}
+document.addEventListener('load', e => { if (e.target.matches && e.target.matches('img.art')) fitArt(e.target); }, true);   // load doesn't bubble, so listen while it travels down
+window.addEventListener('resize', () => document.querySelectorAll('img.art').forEach(fitArt));
 const IMG_UI = `<button class="tool" data-up>Image</button>
       <div class="imgmenu" hidden><button type="button" data-gal>Library</button><button type="button" data-cam>Camera</button></div>
       <input type="file" accept="image/*" data-file data-gal hidden>
