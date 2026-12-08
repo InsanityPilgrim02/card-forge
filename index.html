@@ -6,7 +6,7 @@
 <title>Card Forge · OPR</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#14161a">
-<meta name="cf-build" content="2026-11-29.9">   <!-- bump on every release: the update check compares this against the server copy -->
+<meta name="cf-build" content="2026-11-29.11">   <!-- bump on every release: the update check compares this against the server copy -->
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -60,6 +60,7 @@ details>div{padding:4px 12px 12px}
 .row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 .row label{font-size:12px;color:var(--mute)}
 .row input[type=number]{width:4.6em;margin-left:4px;padding:3px 5px;background:var(--ink);color:#fff;border:1px solid var(--line);border-radius:3px}
+.row select{margin-left:4px;padding:3px 5px;background:var(--ink);color:#fff;border:1px solid var(--line);border-radius:3px;font-size:12px}
 .row input[type=color]{width:2.2em;height:1.55em;margin-left:4px;padding:0;border:1px solid var(--line);border-radius:3px;background:var(--ink);cursor:pointer}
 .g{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}.g:first-child{margin-top:0;padding-top:0;border-top:0}
 .gl{display:block;font:700 11px/1 system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--amber);margin:0 0 6px}
@@ -81,8 +82,8 @@ textarea{width:100%;min-height:80px;margin-top:6px;padding:8px;background:var(--
 .namebox{display:flex;justify-content:space-between;align-items:center;gap:1.5mm;background:var(--cNameBg);border:.25mm solid var(--cNameBd);border-radius:3mm;padding:.9mm 2.2mm;font-weight:700;font-size:var(--fsName);color:var(--cNameFg);line-height:1.2}
 .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .body{position:relative;flex:1;min-height:0;overflow:hidden}
-.art{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:var(--o,1);transform:translate(var(--x,0%),var(--y,0%)) scale(calc(var(--z,1) * var(--c,1)))}   /* --c = extra scale that makes the picture fill the card at Zoom 100, without cropping the picture itself */
-img.art:not([data-f]){visibility:hidden}   /* shown as soon as --c has been worked out */
+.art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:var(--o,1);transform:translate(var(--x,0%),var(--y,0%)) scale(var(--z,1))}
+img.art[data-f]{object-fit:contain;transform:translate(var(--x,0%),var(--y,0%)) scale(calc(var(--z,1) * var(--c,1)))}   /* --c = extra scale that makes the whole picture fill the card at Zoom 100, so zooming out reveals the rest of it */
 .body:has(img.art){cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}   /* image cards: hold, then drag the picture (touch); click-drag (mouse) */
 .card.imgdrag,.card.imgdrag *{cursor:grabbing!important}
 .card.imgdrag{outline:.7mm solid #2e9e5b;outline-offset:-.7mm}
@@ -267,6 +268,8 @@ body.bordered .card::after{content:"";position:absolute;inset:0;border:var(--bw)
     <div id="expMenu" hidden>
       <button type="button" data-exp="png">Export to PNGs</button>
       <button type="button" data-exp="print">Export to Printer</button>
+      <button type="button" data-exp="printfront">Print fronts (manual duplex)</button>
+      <button type="button" data-exp="printback">Print backs (manual duplex)</button>
       <button type="button" data-exp="json">Export to JSON</button>
     </div>
   </div>
@@ -282,6 +285,8 @@ body.bordered .card::after{content:"";position:absolute;inset:0;border:var(--bw)
       <label><input type="checkbox" id="noCardBg"> No card background (transparent)</label>
       <label><input type="checkbox" id="noRefBody"> No reference body background</label>
       <label><input type="checkbox" id="cardBacks"> Enable card backs</label>
+      <label id="duplexWrap">Back printing <select id="duplexMode"><option value="auto">Auto duplex (one job, two-sided)</option><option value="manual">Manual duplex (fronts, then backs)</option></select></label>
+      <label id="backRevWrap"><input type="checkbox" id="backRev"> Reverse back page order</label>
       <label><input type="checkbox" id="demoMode"> Demo mode (core special rules only)</label>
     </div>
   </div></details>
@@ -381,6 +386,7 @@ body.bordered .card::after{content:"";position:absolute;inset:0;border:var(--bw)
         <ul>
           <li><b>Export to Printer:</b> lays the cards out on A4, one copy per Play qty. Fronts and backs are placed as separate cards with the same gap everywhere, so you can cut along straight lines.</li>
           <li><b>Card backs:</b> when printing, every card gets the shared back image on its reverse unless it has campaign info, in which case its campaign back is used. Backs are printed on their own pages, mirrored so they line up behind the fronts: turn on <b>two-sided / duplex printing, flip on long edge</b> in the print dialog. The page can't see your printer's duplex setting, so with duplex off the backs print as separate sheets.</li>
+          <li><b>Back printing:</b> under Layout &amp; sizes, once card backs are enabled. <b>Auto duplex</b> sends one job with every front page followed by its back page, for printers that print on both sides. <b>Manual duplex</b> replaces the printer button with <b>Print fronts</b> and <b>Print backs</b>: print the fronts, put the pages back in the tray, then print the backs (mirrored for flipping on the long edge). <b>Reverse back page order</b> is for printers that stack their output the other way round.</li>
           <li><b>Export to PNGs:</b> saves every card as a 300 dpi image in a single zip.</li>
           <li><b>Export to JSON:</b> saves the list, play state, images, pasted rules text and layout to one file. With the link box empty, <b>Import</b> asks for that file, so you can move a list to another device.</li>
         </ul>
@@ -576,6 +582,9 @@ function applyVars() {
   for (const [id, , def] of COLORS) root.setProperty('--' + id, $(id)?.value || def);
   document.body.classList.toggle('nocardbg', $('noCardBg').checked);
   document.body.classList.toggle('backs', $('cardBacks').checked);
+  { const on = $('cardBacks').checked, man = on && $('duplexMode').value === 'manual', show = (el, v) => { if (el) el.style.display = v ? '' : 'none'; };
+    show($('duplexWrap'), on); show($('backRevWrap'), man);
+    show(document.querySelector('[data-exp="print"]'), !man); show(document.querySelector('[data-exp="printfront"]'), man); show(document.querySelector('[data-exp="printback"]'), man); }   // manual duplex swaps the single print button for fronts / backs
   if ($('noCardBg').checked) root.setProperty('--cCardBg', 'transparent');
   root.setProperty('--rbPct', $('noRefBody').checked ? '0%' : '88%');
 }
@@ -711,13 +720,19 @@ const nameOf = u => names.get(sidOf(u)) || u.customName || u.name || u.genericNa
 // ---------- rendering ----------
 const tProps = t => ({ '--o': t.o / 100, '--x': t.x + '%', '--y': t.y + '%', '--z': t.z / 100 });
 const tVars = t => t ? Object.entries(tProps(t)).map(([k, v]) => `${k}:${v}`).join(';') : '';
-const artHtml = im => im ? `<img class="art" src="${im.src}" alt="" draggable="false">` : '<div class="art"></div>';
+const ART_ID = new WeakMap(), ARC = new Map(); let artSeq = 0;   // ARC: picture id -> its fill-the-card scale, once measured
+const artHtml = im => {
+  if (!im) return '<div class="art"></div>';
+  let k = ART_ID.get(im); if (!k) ART_ID.set(im, k = ++artSeq);
+  const c = ARC.get(k);
+  return `<img class="art" data-k="${k}"${c ? ` data-f="1" style="--c:${c}"` : ''} src="${im.src}" alt="" draggable="false">`;
+};
 // The whole picture is always kept. At Zoom 100 it fills the card (like "cover"), and zooming out shows the rest of it.
 const CARD_AR = 63 / 88;
 function fitArt(img) {
   const w = img.naturalWidth, h = img.naturalHeight; if (!w || !h) return;
   const p = img.parentElement, ar = p && p.clientWidth && p.clientHeight ? p.clientWidth / p.clientHeight : CARD_AR, ia = w / h;
-  img.style.setProperty('--c', Math.max(ia / ar, ar / ia).toFixed(4)); img.dataset.f = '1';
+  const c = Math.max(ia / ar, ar / ia).toFixed(4); img.style.setProperty('--c', c); img.dataset.f = '1'; if (img.dataset.k) ARC.set(Number(img.dataset.k), c);
 }
 document.addEventListener('load', e => { if (e.target.matches && e.target.matches('img.art')) fitArt(e.target); }, true);   // load doesn't bubble, so listen while it travels down
 window.addEventListener('resize', () => document.querySelectorAll('img.art').forEach(fitArt));
@@ -1169,12 +1184,12 @@ document.querySelectorAll('[data-ref]').forEach(ta => ta.addEventListener('input
 const layoutIds = [...FIELDS, ...COLORS].map(f => f[0]);
 let _layT;
 const layoutData = () => ({ ...Object.fromEntries(layoutIds.map(id => [id, $(id).value])), bord: $('bord').checked, stack: $('stack').checked,
-  noCardBg: $('noCardBg').checked, noRefBody: $('noRefBody').checked, cardBacks: $('cardBacks').checked, demoMode: $('demoMode').checked, refHide: [...REFHIDE] });
+  noCardBg: $('noCardBg').checked, noRefBody: $('noRefBody').checked, cardBacks: $('cardBacks').checked, duplexMode: $('duplexMode').value, backRev: $('backRev').checked, demoMode: $('demoMode').checked, refHide: [...REFHIDE] });
 const saveLayout = () => { clearTimeout(_layT); _layT = setTimeout(() => idb.set('__layout', layoutData()), 300); };
 function applyLayout(lay) {
   if (!lay) return;
   for (const id of layoutIds) if (lay[id] != null && $(id)) $(id).value = lay[id];
-  $('bord').checked = !!lay.bord; $('stack').checked = !!lay.stack; $('noCardBg').checked = !!lay.noCardBg; $('noRefBody').checked = !!lay.noRefBody; $('cardBacks').checked = !!lay.cardBacks; $('demoMode').checked = !!lay.demoMode;
+  $('bord').checked = !!lay.bord; $('stack').checked = !!lay.stack; $('noCardBg').checked = !!lay.noCardBg; $('noRefBody').checked = !!lay.noRefBody; $('cardBacks').checked = !!lay.cardBacks; $('duplexMode').value = lay.duplexMode === 'manual' ? 'manual' : 'auto'; $('backRev').checked = !!lay.backRev; $('demoMode').checked = !!lay.demoMode;
   REFHIDE.clear(); (lay.refHide || []).forEach(k => REFHIDE.add(k)); if (typeof syncRefToggles === 'function') syncRefToggles();
 }
 const layoutChanged = () => { saveLayout(); render(); };
@@ -1189,7 +1204,7 @@ const syncRefToggles = () => document.querySelectorAll('[data-refshow]').forEach
 document.querySelectorAll('[data-refshow]').forEach(cb => cb.addEventListener('change', () => {
   cb.checked ? REFHIDE.delete(cb.dataset.refshow) : REFHIDE.add(cb.dataset.refshow); layoutChanged();
 }));
-['sizes', 'stack', 'bord', 'noCardBg', 'noRefBody', 'cardBacks', 'demoMode'].forEach(id => $(id).addEventListener('change', layoutChanged));
+['sizes', 'stack', 'bord', 'noCardBg', 'noRefBody', 'cardBacks', 'duplexMode', 'backRev', 'demoMode'].forEach(id => $(id).addEventListener('change', layoutChanged));
 $('demoMode').addEventListener('change', () => { if ($('demoMode').checked && demo.noCore) status('Demo mode needs the Core Special Rules pasted into the reference cards (or a loaded list) so it knows which rules are core. Nothing was hidden.', 'err'); });
 $('sizes').addEventListener('input', e => { if (e.target?.type === 'color') layoutChanged(); });
 
@@ -1735,7 +1750,8 @@ async function importJson(file) {
 $('jsonFile').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await importJson(f); });
 // With card backs on, print explicit pages: a page of fronts, then a page of backs mirrored left-to-right (long-edge duplex),
 // so every back lands behind its own front. Cards with campaign info use their own back; the rest get the shared back image.
-function buildPrintSheets() {
+let printPart;   // 'front' / 'back' while a manual-duplex half is printing; otherwise everything (fronts and backs in one job)
+function buildPrintSheets(part) {
   const out = $('psheet'); out.innerHTML = '';
   if (!$('cardBacks').checked) return;
   const cs = getComputedStyle(document.documentElement), w = parseFloat(cs.getPropertyValue('--cw')) || 63, h = parseFloat(cs.getPropertyValue('--ch')) || 88, G = 2;
@@ -1745,21 +1761,34 @@ function buildPrintSheets() {
   const generic = imgs.get(GB) ? gbackHtml().replace(/<div class="gbhint">.*?<\/div>/, '') : '';
   const cell = (html, i, col) => html ? `<div class="pcell" style="grid-row:${Math.floor(i / cols) + 1};grid-column:${col + 1}">${html}</div>` : '';
   const page = (cells, cls = '') => `<section class="ppage ${cls}"><div class="pgrid" style="grid-template-columns:repeat(${cols},var(--cw));grid-auto-rows:var(--ch)">${cells.join('')}</div></section>`;
-  let html = '';
+  const chunks = [];
   for (let i = 0; i < E.length; i += per) {
     const chunk = E.slice(i, i + per), backs = chunk.map(e => e.back ? e.back.outerHTML : generic);
-    html += page(chunk.map((e, k) => cell(e.front.outerHTML, k, k % cols)));
-    if (backs.some(Boolean)) html += page(backs.map((b, k) => cell(b, k, cols - 1 - (k % cols))), 'pback');
+    chunks.push({ front: page(chunk.map((e, k) => cell(e.front.outerHTML, k, k % cols))), backs, has: backs.some(Boolean) });
   }
+  const anyBack = chunks.some(c => c.has);
+  const backPage = c => c.has ? page(c.backs.map((b, k) => cell(b, k, cols - 1 - (k % cols))), 'pback') : '<section class="ppage pback"><div style="height:1mm"></div></section>';   // a blank back keeps every sheet paired with its front
+  let html = '';
+  if (part === 'front') html = chunks.map(c => c.front).join('');
+  else if (part === 'back') { const bp = anyBack ? chunks.map(backPage) : []; html = (manualRev() ? bp.reverse() : bp).join(''); }
+  else html = chunks.map(c => c.front + (anyBack ? backPage(c) : '')).join('');
   out.innerHTML = html;
+  return html.length > 0;
 }
-window.addEventListener('beforeprint', buildPrintSheets);
-window.addEventListener('afterprint', () => { $('psheet').innerHTML = ''; });
+const manualRev = () => $('backRev').checked;
+window.addEventListener('beforeprint', () => buildPrintSheets(printPart));
+window.addEventListener('afterprint', () => { printPart = undefined; $('psheet').innerHTML = ''; });
 $('export').onclick = e => { e.stopPropagation(); $('expMenu').hidden = !$('expMenu').hidden; };
 $('expMenu').addEventListener('click', e => {
   const b = e.target.closest('[data-exp]'); if (!b) return;
   $('expMenu').hidden = true;
-  if (b.dataset.exp === 'png') exportPngs(); else if (b.dataset.exp === 'print') { buildPrintSheets(); print(); } else exportJson();
+  if (b.dataset.exp === 'png') exportPngs(); else if (b.dataset.exp === 'print') { printPart = undefined; buildPrintSheets(); print(); }
+  else if (b.dataset.exp === 'printfront' || b.dataset.exp === 'printback') {   // manual duplex: two separate print jobs
+    const front = b.dataset.exp === 'printfront'; printPart = front ? 'front' : 'back';
+    if (!buildPrintSheets(printPart)) { printPart = undefined; return status(front ? 'Nothing to print.' : 'No card backs to print. Add a card back image or campaign info first.', 'err'); }
+    print();
+    status(front ? 'Fronts sent. Put the printed pages back in the tray, then choose Export ▾ Print backs (the backs are mirrored for flipping on the long edge).' : 'Backs sent.', 'ok');
+  } else exportJson();
 });
 
 // ---------- startup ----------
